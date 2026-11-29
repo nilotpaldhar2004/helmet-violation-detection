@@ -4,6 +4,7 @@ os.environ["RESULTS_DIR"] = tempfile.mkdtemp()
 
 from fastapi.testclient import TestClient
 from app.api import app
+from app import engine
 
 client = TestClient(app)
 SAMPLE = pathlib.Path(__file__).parent / "sample.jpg"
@@ -29,6 +30,13 @@ def test_detect_image_schema():
         assert key in d
     assert d["riders"] == d["violations"] + d["compliant"]
     assert d["processing_ms"] > 0
+
+
+def test_helmet_confidence_gate():
+    d = post_image(conf=0.25).json()
+    for det in d["detections"]:
+        if det["class"] == "helmet":
+            assert det["confidence"] >= engine.HELMET_MIN_CONF
 
 
 def test_bad_image_returns_400():

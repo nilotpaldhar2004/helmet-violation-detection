@@ -1,6 +1,6 @@
 """Detection, ByteTrack tracking and violation logic."""
 import os, time, uuid, shutil, subprocess, threading
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 import cv2
 import numpy as np
@@ -11,7 +11,9 @@ MODEL_PATH = Path(os.getenv("MODEL_PATH", ROOT / "models" / "best.pt"))
 RESULTS = Path(os.getenv("RESULTS_DIR", ROOT / "results"))
 (RESULTS / "snapshots").mkdir(parents=True, exist_ok=True)
 VIOLATION_CLASS = os.getenv("VIOLATION_CLASS", "no_helmet")
-MIN_HITS = int(os.getenv("MIN_HITS", "5"))          # frames a track must show 'no_helmet' to be confirmed
+HELMET_MIN_CONF = float(os.getenv("HELMET_MIN_CONF", "0.72"))  # stricter bar so dark hair doesn't trigger 'helmet'
+MIN_HITS = int(os.getenv("MIN_HITS", "5"))                      # frames a track must show 'no_helmet' to be confirmed
+SMOOTH_WINDOW = int(os.getenv("SMOOTH_WINDOW", "7"))            # rolling majority-vote window to stop box flickering
 MAX_FRAMES = int(os.getenv("MAX_VIDEO_FRAMES", "1500"))
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -53,27 +55,47 @@ def annotate(img, dets, hud=None):
     return out
 
 
-def to_dets(r, names):
+def to_dets(r, names, min_conf=0.25):
     ids = r.boxes.id.int().tolist() if r.boxes.id is not None else [None] * len(r.boxes)
-    return [{"id": i, "class": names[int(c)], "confidence": round(float(s), 3),
-             "box_xyxy": [round(float(v), 1) for v in b]}
-            for i, c, s, b in zip(ids, r.boxes.cls, r.boxes.conf, r.boxes.xyxy)]
+    dets = []
+    for i, c, s, b in zip(ids, r.boxes.cls, r.boxes.conf, r.boxes.xyxy):
+        cls_name = names[int(c)]
+        score = float(s)
+        req_conf = max(min_conf, HELMET_MIN_CONF) if cls_name != VIOLATION_CLASS else min_conf
+        if score < req_conf:
+            continue
+        dets.append({
+            "id": i,
+            "class": cls_name,
+            "confidence": round(score, 3),
+            "box_xyxy": [round(float(v), 1) for v in b],
+        })
+    return dets
 
 
 def detect_image(img, conf, imgsz=640):
     m = get_model()
     t = time.perf_counter()
     with _lock:
-        r = m.predict(img, conf=conf, imgsz=imgsz, verbose=False)[0]
+        r = m.predict(img, conf=min(conf, 0.25), iou=0.45, agnostic_nms=True, imgsz=imgsz, verbose=False)[0]
     ms = round((time.perf_counter() - t) * 1000, 1)
-    dets = to_dets(r, m.names)
+    dets = to_dets(r, m.names, min_conf=conf)
     counts = dict(Counter(d["class"] for d in dets))
     return dets, counts, ms
 
 
 def track_frame(m, img, conf, imgsz):
-    r = m.track(img, persist=True, tracker="bytetrack.yaml", conf=conf, imgsz=imgsz, verbose=False)[0]
-    return to_dets(r, m.names)
+    r = m.track(
+        img,
+        persist=True,
+        tracker="bytetrack.yaml",
+        conf=min(conf, 0.25),
+        iou=0.45,
+        agnostic_nms=True,
+        imgsz=imgsz,
+        verbose=False,
+    )[0]
+    return to_dets(r, m.names, min_conf=conf)
 
 
 def save_snapshot(frame, box, tid, frame_idx):
@@ -100,13 +122,20 @@ class ViolationTracker:
             tid = d["id"]
             if tid is None:
                 continue
-            t = self.tracks.setdefault(tid, {"obs": 0, "viol": 0, "logged": False})
+            t = self.tracks.setdefault(
+                tid,
+                {"obs": 0, "viol": 0, "logged": False, "hist": deque(maxlen=SMOOTH_WINDOW)},
+            )
+            t["hist"].append(d["class"])
+            smoothed_cls = Counter(t["hist"]).most_common(1)[0][0]
+            d["class"] = smoothed_cls  # stabilize displayed bounding-box label on live stream
+
             t["obs"] += 1
-            if d["class"] == VIOLATION_CLASS:
+            if smoothed_cls == VIOLATION_CLASS:
                 t["viol"] += 1
             if not t["logged"] and t["viol"] >= MIN_HITS and t["viol"] / t["obs"] >= 0.5:
                 t["logged"] = True
-                ev = {"event_type": "no_helmet_violation", "track_id": tid, "class": d["class"],
+                ev = {"event_type": "no_helmet_violation", "track_id": tid, "class": smoothed_cls,
                       "confidence": d["confidence"], "frame": frame_idx,
                       "t_sec": round(frame_idx / self.fps, 2),
                       "snapshot": save_snapshot(frame, d["box_xyxy"], tid, frame_idx)}

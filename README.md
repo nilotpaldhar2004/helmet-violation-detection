@@ -13,15 +13,15 @@ Model: `B_n_unfrozen_s1` (best seed of the best setup, selected on **validation*
 
 | Precision | Recall | mAP@0.5 | mAP@0.5:95 | Params |
 |---|---|---|---|---|
-| 0.693 | 0.815 | 0.785 | 0.471 | 2.61 M |
+| 0.763 | 0.763 | 0.776 | 0.467 | 2.61 M |
 
-Per-class AP@0.5: helmet 0.823, no_helmet 0.747
+Per-class AP@0.5: helmet 0.834, no_helmet 0.719
 
 ### Ablation: mean ± std over 3 seeds
 | setup        |   seeds | val mAP50-95   | test precision   | test recall   | test mAP50    | test mAP50-95   |
 |:-------------|--------:|:---------------|:-----------------|:--------------|:--------------|:----------------|
-| A_n_frozen   |       3 | 0.466 ± 0.005  | 0.730 ± 0.026    | 0.809 ± 0.036 | 0.775 ± 0.008 | 0.452 ± 0.008   |
-| B_n_unfrozen |       3 | 0.471 ± 0.009  | 0.714 ± 0.019    | 0.799 ± 0.026 | 0.785 ± 0.004 | 0.460 ± 0.012   |
+| B_n_unfrozen |       3 | 0.490 ± 0.003  | 0.747 ± 0.015    | 0.779 ± 0.019 | 0.758 ± 0.019 | 0.455 ± 0.011   |
+| C_s_unfrozen |       3 | 0.468 ± 0.016  | 0.757 ± 0.050    | 0.747 ± 0.057 | 0.753 ± 0.011 | 0.442 ± 0.011   |
 
 _With only about 115 test images, small differences between runs can be noise._
 
@@ -29,29 +29,29 @@ _With only about 115 test images, small differences between runs can be noise._
 
 | run             |   params_M |   val mAP50-95 |   test precision |   test recall |   test mAP50 |   test mAP50-95 |   GPU ms (val, model only) | selected   |
 |:----------------|-----------:|---------------:|-----------------:|--------------:|-------------:|----------------:|---------------------------:|:-----------|
-| A_n_frozen_s0   |       2.61 |          0.472 |            0.735 |         0.768 |        0.765 |           0.443 |                        4.1 |            |
-| A_n_frozen_s1   |       2.61 |          0.464 |            0.753 |         0.823 |        0.779 |           0.454 |                        3.5 |            |
-| A_n_frozen_s2   |       2.61 |          0.463 |            0.701 |         0.836 |        0.78  |           0.458 |                        3.6 |            |
-| B_n_unfrozen_s0 |       2.61 |          0.473 |            0.732 |         0.769 |        0.781 |           0.461 |                        3.6 |            |
-| B_n_unfrozen_s1 |       2.61 |          0.478 |            0.693 |         0.815 |        0.785 |           0.471 |                        3.7 | yes        |
-| B_n_unfrozen_s2 |       2.61 |          0.461 |            0.716 |         0.812 |        0.79  |           0.447 |                        3.4 |            |
+| B_n_unfrozen_s0 |       2.61 |          0.49  |            0.733 |         0.8   |        0.739 |           0.452 |                        5.7 |            |
+| B_n_unfrozen_s1 |       2.61 |          0.493 |            0.763 |         0.763 |        0.776 |           0.467 |                        5.2 | yes        |
+| B_n_unfrozen_s2 |       2.61 |          0.487 |            0.744 |         0.773 |        0.76  |           0.447 |                        5.4 |            |
+| C_s_unfrozen_s0 |       9.43 |          0.484 |            0.798 |         0.712 |        0.759 |           0.454 |                       13.7 |            |
+| C_s_unfrozen_s1 |       9.43 |          0.452 |            0.702 |         0.813 |        0.759 |           0.431 |                       13.8 |            |
+| C_s_unfrozen_s2 |       9.43 |          0.467 |            0.772 |         0.717 |        0.74  |           0.442 |                       13.5 |            |
 
 </details>
 
 ### Dataset split
 | split   |   images |   helmet |   no_helmet |
 |:--------|---------:|---------:|------------:|
-| train   |      532 |      658 |         339 |
-| val     |      114 |      167 |          55 |
-| test    |      115 |      127 |          88 |
+| train   |      835 |      658 |         889 |
+| val     |      113 |      167 |          55 |
+| test    |      114 |      127 |          88 |
 
 ### Inference speed
 | setup                 |   ms / frame |   FPS |
 |:----------------------|-------------:|------:|
-| PyTorch GPU (T4), 640 |         10.4 |  96.6 |
-| PyTorch CPU, 640      |         56   |  17.9 |
-| PyTorch CPU, 416      |         33.6 |  29.8 |
-| ONNX Runtime CPU, 640 |         57.9 |  17.3 |
+| PyTorch GPU (T4), 640 |         10.6 |  94.6 |
+| PyTorch CPU, 640      |         56.6 |  17.7 |
+| PyTorch CPU, 416      |         35.4 |  28.3 |
+| ONNX Runtime CPU, 640 |         61.2 |  16.3 |
 
 _Single-image, end-to-end latency (includes pre/post-processing). Numbers vary between runs and hardware._
 
@@ -59,27 +59,27 @@ _Single-image, end-to-end latency (includes pre/post-processing). Numbers vary b
 ![training curves](docs/training_curves.png)
 
 ## Error analysis (test set, IoU 0.5, conf 0.25)
-Overall recall: **0.823** · false positives: **80** · missed boxes: **38**
+Overall recall: **0.726** · false positives: **49** · missed boxes: **59**
 
 Recall by object size
 | bucket   |   boxes |   recall |
 |:---------|--------:|---------:|
-| small    |      72 |    0.639 |
-| medium   |      71 |    0.887 |
-| large    |      72 |    0.944 |
+| small    |      72 |    0.486 |
+| medium   |      71 |    0.831 |
+| large    |      72 |    0.861 |
 
 Recall by image brightness
 | bucket   |   boxes |   recall |
 |:---------|--------:|---------:|
-| dark     |      72 |    0.778 |
-| medium   |      72 |    0.875 |
-| bright   |      71 |    0.817 |
+| dark     |      72 |    0.639 |
+| medium   |      72 |    0.764 |
+| bright   |      71 |    0.775 |
 
 Recall by class
 | cls       |   boxes |   recall |
 |:----------|--------:|---------:|
-| helmet    |     127 |    0.858 |
-| no_helmet |      88 |    0.773 |
+| helmet    |     127 |    0.709 |
+| no_helmet |      88 |    0.75  |
 
 ![failure cases](docs/failure_cases.png)
 
@@ -116,10 +116,10 @@ pip install -r requirements.txt
 uvicorn app.api:app --port 8000      # open http://localhost:8000
 ```
 Docker: `docker build -t helmet . && docker run -p 7860:7860 helmet`
-Tests: `pip install -r requirements-dev.txt && pytest -q` (6 passed in 4.62s)
+Tests: `pip install -r requirements-dev.txt && pytest -q` (7 passed in 4.89s)
 
 ## Limitations
-- Small dataset (about 761 images): results are noisy and may not transfer to other cameras, countries or lighting.
+- Small dataset (about 1062 images): results are noisy and may not transfer to other cameras, countries or lighting.
 - The model detects `helmet` / `no_helmet` per person or head; it does not link a rider to a specific motorcycle or detect triple riding.
 - ID switches or occlusion can double-count a rider; `MIN_HITS` reduces, but does not remove, false violations.
 - Webcam inference runs on the server, so speed depends on the host and network.
