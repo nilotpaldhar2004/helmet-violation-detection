@@ -533,15 +533,15 @@
     <div class="control-group">
       <label class="ctrl-item">
         Confidence
-        <input id="conf" type="range" min="0.1" max="0.9" step="0.05" value="0.35">
-        <b id="confv">0.35</b>
+        <input id="conf" type="range" min="0.1" max="0.9" step="0.05" value="0.45">
+        <b id="confv">0.45</b>
       </label>
       <label class="ctrl-item">
         Input Size
         <select id="size">
           <option>320</option>
-          <option selected>416</option>
-          <option>640</option>
+          <option>416</option>
+          <option selected>640</option>
         </select>
       </label>
     </div>
@@ -604,13 +604,28 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const j = async (url, opt) => {
-  const r = await fetch(url, opt);
+
+// Fresh per-load session ID: isolates each visitor and resets cleanly on browser refresh
+const SESSION_ID = (window.crypto && crypto.randomUUID)
+  ? crypto.randomUUID()
+  : Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+// Automatically purge this session's SQLite rows and images when refreshing or closing the tab
+window.addEventListener("pagehide", () => {
+  if (navigator.sendBeacon) {
+    navigator.sendBeacon(`/api/cleanup?session_id=${encodeURIComponent(SESSION_ID)}`);
+  }
+});
+
+const j = async (url, opt = {}) => {
+  const headers = new Headers(opt.headers || {});
+  headers.set("X-Session-ID", SESSION_ID);
+  const r = await fetch(url, { ...opt, headers });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.detail || r.statusText);
   return d;
 };
-const q = () => `conf=${$("#conf").value}&imgsz=${$("#size").value}`;
+const q = () => `conf=${$("#conf").value}&imgsz=${$("#size").value}&session_id=${encodeURIComponent(SESSION_ID)}`;
 const kpi = (v, l, cls = "") => `<div class="kpi ${cls}"><b>${v}</b><span>${l}</span></div>`;
 const pct = x => x == null ? "-" : Math.round(x * 100) + "%";
 const evCards = evs => evs.length ? evs.map(e => `
@@ -619,7 +634,7 @@ const evCards = evs => evs.length ? evs.map(e => `
     <span class="ev-tag">NO HELMET</span><br>
     <strong style="color:var(--txt)">Run #${e.run_id} ${e.track_id != null ? "· Rider #" + e.track_id : ""}</strong><br>
     Conf ${(e.confidence ?? 0).toFixed(2)} · t=${e.t_sec ?? 0}s
-  </div>`).join("") : "<p class='mut'>No violations logged yet.</p>";
+  </div>`).join("") : "<p class='mut'>No violations logged in this session.</p>";
 
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
@@ -683,13 +698,15 @@ let ws = null, stream = null, running = false, inflight = false, frames = 0, tSt
 const cv = $("#cv"), ov = $("#ov"), octx = ov.getContext("2d"), grab = $("#grab"), gctx = grab.getContext("2d");
 
 function sendCfg() {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ conf: +$("#conf").value, imgsz: +$("#size").value }));
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ conf: +$("#conf").value, imgsz: +$("#size").value, session_id: SESSION_ID }));
+  }
 }
 
 async function camStart() {
   stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
   cv.srcObject = stream; await cv.play();
-  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?session_id=${encodeURIComponent(SESSION_ID)}`);
   ws.onopen = () => { sendCfg(); running = true; frames = 0; tStart = performance.now(); loop(); };
   ws.onmessage = e => { inflight = false; draw(JSON.parse(e.data)); };
   ws.onclose = () => { if (running) camStop(); };
@@ -710,7 +727,7 @@ function camStop() {
 function loop() {
   if (!running) return;
   if (!inflight && ws.readyState === 1 && cv.videoWidth) {
-    const W = +$("#size").value || 416, H = Math.round(W * cv.videoHeight / cv.videoWidth);
+    const W = +$("#size").value || 640, H = Math.round(W * cv.videoHeight / cv.videoWidth);
     grab.width = W; grab.height = H; gctx.drawImage(cv, 0, 0, W, H); inflight = true;
     grab.toBlob(b => b && b.arrayBuffer().then(buf => ws.send(buf)), "image/jpeg", 0.75);
   }
@@ -746,7 +763,11 @@ function draw(res) {
 $("#camBtn").onclick = () => running ? camStop() : camStart().catch(e => { alert("Camera/WebSocket error: " + e.message); camStop(); });
 
 async function loadLog() {
-  const [st, evs] = await Promise.all([j("/api/stats"), j("/api/events?limit=60")]);
+  const sidParam = `session_id=${encodeURIComponent(SESSION_ID)}`;
+  const [st, evs] = await Promise.all([
+    j(`/api/stats?${sidParam}`),
+    j(`/api/events?limit=60&${sidParam}`)
+  ]);
   $("#kpis").innerHTML =
     kpi(st.runs, "Total Runs") +
     kpi(st.violations, "Violations Logged", st.violations ? "bad" : "") +
@@ -757,8 +778,8 @@ async function loadLog() {
 
 $("#refresh").onclick = loadLog;
 $("#clear").onclick = async () => {
-  if (confirm("Delete all history, snapshots and results?")) {
-    await j("/api/history", { method: "DELETE" });
+  if (confirm("Delete all history, snapshots and results for this session?")) {
+    await j(`/api/history?session_id=${encodeURIComponent(SESSION_ID)}`, { method: "DELETE" });
     loadLog();
   }
 };
