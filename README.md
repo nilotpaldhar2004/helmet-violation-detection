@@ -8,10 +8,11 @@
 ![PyTorch CPU / ONNX Runtime](https://img.shields.io/badge/PyTorch_CPU_%2F_ONNX_Runtime-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Status: Live](https://img.shields.io/badge/Status-Live-brightgreen?style=flat-square)
 
 **Helmet and no-helmet detection with ByteTrack rider tracking, confirmed-violation logging and per-session isolation.**
 
-[GitHub Repo](https://github.com/nilotpaldhar2004/helmet-violation-detection) · [API Docs](#api)
+[Live Demo](http://13.211.188.82/) · [GitHub Repo](https://github.com/nilotpaldhar2004/helmet-violation-detection) · [API Docs](http://13.211.188.82/docs)
 
 </div>
 
@@ -20,7 +21,9 @@ and logs every confirmed violation (timestamp, track ID, confidence, snapshot) t
 
 ![demo](docs/demo.gif)
 
-**Live demo:** _add your Hugging Face Space link here_
+**Live demo:** [http://13.211.188.82/](http://13.211.188.82/)
+
+> **Demo note:** The live demo runs over plain HTTP on AWS EC2, with per-session isolation and automatic 20-minute cleanup. Please do not upload sensitive footage to the public demo. Browsers generally allow camera access only on HTTPS or localhost, so live webcam mode may not work on the HTTP demo; image and video uploads are unaffected, and webcam mode works when you run the app locally.
 
 ## Highlights
 - **Two-stage motorcycle gate:** a `yolo11n` detector (COCO class 3, motorcycle) restricts head/helmet boxes to rider zones above and around motorcycles, so heads and helmets elsewhere in the frame are ignored. Controlled by `MOTO_GATE_ENABLED` and `MOTO_CONF`.
@@ -139,7 +142,7 @@ flowchart LR
 ```
 
 ## API
-Send an `X-Session-ID` header (or the `session_id` parameter) so runs, events, snapshots and media stay isolated per session.
+Send an `X-Session-ID` header (or the `session_id` parameter) so runs, events, snapshots and media stay isolated per session. Interactive documentation for the live demo is at [http://13.211.188.82/docs](http://13.211.188.82/docs).
 
 | Endpoint | Purpose |
 |---|---|
@@ -154,11 +157,14 @@ Send an `X-Session-ID` header (or the `session_id` parameter) so runs, events, s
 ## Configuration
 | Variable | Default | Purpose |
 |---|---|---|
-| `MOTO_GATE_ENABLED` | see code | Turn the motorcycle gate on or off |
-| `MOTO_CONF` | see code | Confidence threshold for the motorcycle detector |
+| `MOTO_GATE_ENABLED` | `1` | Turn the motorcycle gate on or off |
+| `MOTO_CONF` | `0.25` | Confidence threshold for the motorcycle detector |
 | `HELMET_MIN_CONF` | `0.72` | Minimum confidence for helmet-class detections |
 | `SMOOTH_WINDOW` | `7` | Frames in the rolling majority-vote window |
 | `MIN_HITS` | `5` | Minimum `no_helmet` frames before a track can be a confirmed violation |
+| `DB_PATH` | `data/events.db` | Path of the SQLite database file |
+| `RESULTS_DIR` | `results` | Output directory for snapshots and tracked media |
+| `MAX_VIDEO_FRAMES` | `1500` | Maximum number of frames processed per video |
 
 A track must also be `no_helmet` in at least 50% of its frames. Expired sessions are removed by `cleanup_expired` (default 20 minutes).
 
@@ -181,6 +187,9 @@ app/api.py            FastAPI routes, session handling, cleanup endpoints
 app/engine.py         detection, motorcycle gate, filtering, smoothing, tracking, violation logic
 app/db.py             SQLite store for runs, events and sessions, expired-session cleanup
 app/static/index.html dashboard UI
+tests/test_api.py     API tests
+tests/sample.jpg      sample image for the tests
+conftest.py           pytest configuration
 docs/                 demo.gif, confusion_matrix.png, training_curves.png, failure_cases.png
 Dockerfile            CPU image (python:3.10-slim, ffmpeg, onnxruntime, ONNX export at build)
 requirements.txt      runtime dependencies
@@ -198,3 +207,10 @@ requirements-dev.txt  test dependencies
 
 ## Dataset
 *Helmet Detection* (Kaggle, `andrewmvd/helmet-detection`), converted from Pascal VOC to YOLO format, with a seeded 70/15/15 split.
+
+## Author / Repository
+Built by **Nilotpal Dhar** ([@nilotpaldhar2004](https://github.com/nilotpaldhar2004)), focused on Python, AI/ML and deep learning.
+
+- Live demo: [http://13.211.188.82/](http://13.211.188.82/)
+- Repository: [https://github.com/nilotpaldhar2004/helmet-violation-detection](https://github.com/nilotpaldhar2004/helmet-violation-detection)
+- GitHub profile: [https://github.com/nilotpaldhar2004](https://github.com/nilotpaldhar2004)
