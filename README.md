@@ -1,4 +1,19 @@
-# Helmet Violation Detection & Tracking
+<div align="center">
+
+# Helmet Violation Detection
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![YOLO11](https://img.shields.io/badge/YOLO11-111F68?style=flat-square&logoColor=white)
+![PyTorch CPU / ONNX Runtime](https://img.shields.io/badge/PyTorch_CPU_%2F_ONNX_Runtime-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+
+**Helmet and no-helmet detection with ByteTrack rider tracking, confirmed-violation logging and per-session isolation.**
+
+[GitHub Repo](https://github.com/nilotpaldhar2004/helmet-violation-detection) · [API Docs](#api)
+
+</div>
 
 Detects riders **with / without helmets** in images, videos and a live webcam, tracks each rider with **ByteTrack**,
 and logs every confirmed violation (timestamp, track ID, confidence, snapshot) to **SQLite**.
@@ -6,6 +21,16 @@ and logs every confirmed violation (timestamp, track ID, confidence, snapshot) t
 ![demo](docs/demo.gif)
 
 **Live demo:** _add your Hugging Face Space link here_
+
+## Highlights
+- **Two-stage motorcycle gate:** a `yolo11n` detector (COCO class 3, motorcycle) restricts head/helmet boxes to rider zones above and around motorcycles, so heads and helmets elsewhere in the frame are ignored. Controlled by `MOTO_GATE_ENABLED` and `MOTO_CONF`.
+- **Class-aware confidence filtering:** helmet-class detections below `HELMET_MIN_CONF` (default `0.72`) are filtered out.
+- **Temporal smoothing:** a rolling majority vote over `SMOOTH_WINDOW` frames (default `7`) stabilises each track's label before violation logic runs.
+- **Violation confirmation:** a track is a confirmed violation only after `MIN_HITS` (default `5`) `no_helmet` frames and at least 50% of its frames. Each track is logged once, with a snapshot.
+- **Browser-compatible video output:** tracked videos are re-encoded with `ffmpeg` (H.264 `libx264`, `yuv420p`, `+faststart`) so they play directly in the dashboard.
+- **Per-session isolation:** runs, events, snapshots and media are scoped per session (`X-Session-ID` header or `session_id` parameter) in SQLite and on disk.
+- **Automatic cleanup:** the dashboard calls `POST /api/cleanup` with `navigator.sendBeacon` on tab close or refresh, `DELETE /api/history` clears a session on demand, and `cleanup_expired` removes expired sessions (default `20` minutes).
+- **CPU-friendly Docker image:** `python:3.10-slim` with CPU PyTorch, `onnxruntime` and `ffmpeg`; the ONNX export runs during the image build.
 
 ## Results (held-out test set)
 
@@ -83,45 +108,91 @@ Recall by class
 
 ![failure cases](docs/failure_cases.png)
 
-_TODO: add 4-5 sentences of your own observations (what fails, why, what you would try next)._
+### Observations
+- **Small boxes are the main weakness.** Recall is 0.486 for small boxes versus 0.831 (medium) and 0.861 (large). At 640 px input, a distant rider's head covers few pixels after downsampling, and the 2.61 M-parameter nano model has limited capacity to resolve such detail. This is the likely cause, not a verified one.
+- **Dark images lose recall too** (0.639 versus 0.764 medium and 0.775 bright), most likely because low contrast hides head and helmet edges. The brightness distribution of the training split has not been checked, so under-representation of low-light data is untested.
+- **Helmet versus no_helmet recall** (0.709 versus 0.750) differs by about 0.04 on 127 and 88 boxes, which is within the noise expected at this test size. These figures were measured at conf 0.25, so they do not include the stricter runtime `HELMET_MIN_CONF=0.72` filter. Raising the helmet threshold trades helmet-class recall for precision, so helmet recall in the deployed app should be lower than 0.709. The end-to-end effect of that filter has not been measured.
+- **Next steps:**
+  1. Feed the detector higher-resolution or cropped rider regions (the motorcycle gate already localises them) to help small boxes.
+  2. Add low-light training data or brightness augmentation, then re-check the dark bucket.
+  3. Calibrate `HELMET_MIN_CONF`, `MIN_HITS` and `SMOOTH_WINDOW` on the validation set, and report the test set once at the end.
 
 ## How violations are counted
-Every rider gets a ByteTrack ID. A track becomes a **confirmed violation** once it is classified `no_helmet`
+Every rider gets a ByteTrack ID. Detections pass through the motorcycle gate (rider zones only) and the class-aware confidence filter (`HELMET_MIN_CONF`), and each track's label is smoothed with a rolling majority vote over the last `SMOOTH_WINDOW` frames. A track becomes a **confirmed violation** once it is classified `no_helmet`
 in at least `MIN_HITS` frames (default 5) and in at least 50% of its frames. Each track is logged **once**, with a snapshot.
 Compliance rate = riders without a violation / confirmed riders.
 
 ## Architecture
 ```mermaid
 flowchart LR
-  A[Image / Video / Webcam] --> B[FastAPI]
-  B --> C[YOLO11 detector]
-  C --> D[ByteTrack]
-  D --> E[Violation logic]
-  E --> F[(SQLite events)]
-  E --> G[Dashboard + snapshots]
+  A["Image / Video / Webcam"] --> B["FastAPI"]
+  B --> C["YOLO11 helmet / no_helmet detector"]
+  B --> M["yolo11n motorcycle gate (COCO class 3)"]
+  C --> G["Rider-zone filter + HELMET_MIN_CONF"]
+  M --> G
+  G --> D["ByteTrack"]
+  D --> S["Majority-vote smoothing (SMOOTH_WINDOW)"]
+  S --> E["Violation logic (MIN_HITS, 50% ratio)"]
+  E --> F[("SQLite events, per session")]
+  E --> H["Dashboard + snapshots"]
+  E --> V["ffmpeg H.264 tracked video"]
 ```
 
 ## API
+Send an `X-Session-ID` header (or the `session_id` parameter) so runs, events, snapshots and media stay isolated per session.
+
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/detect/image` | detect helmets in an image |
 | `POST /api/detect/video` | track riders and log violations in a video |
 | `WS /ws` | live webcam detection |
 | `GET /api/runs`, `/api/events`, `/api/stats` | history and analytics |
+| `DELETE /api/history` | clear the current session's runs, events, snapshots and media |
+| `POST /api/cleanup` | session cleanup, called by the dashboard via `navigator.sendBeacon` on tab close or refresh |
 | `GET /docs` | interactive API documentation |
+
+## Configuration
+| Variable | Default | Purpose |
+|---|---|---|
+| `MOTO_GATE_ENABLED` | see code | Turn the motorcycle gate on or off |
+| `MOTO_CONF` | see code | Confidence threshold for the motorcycle detector |
+| `HELMET_MIN_CONF` | `0.72` | Minimum confidence for helmet-class detections |
+| `SMOOTH_WINDOW` | `7` | Frames in the rolling majority-vote window |
+| `MIN_HITS` | `5` | Minimum `no_helmet` frames before a track can be a confirmed violation |
+
+A track must also be `no_helmet` in at least 50% of its frames. Expired sessions are removed by `cleanup_expired` (default 20 minutes).
 
 ## Run it
 ```bash
 pip install -r requirements.txt
 uvicorn app.api:app --port 8000      # open http://localhost:8000
 ```
-Docker: `docker build -t helmet . && docker run -p 7860:7860 helmet`
+Docker (listens on port `7860`, so open http://localhost:7860):
+```bash
+docker build -t helmet . && docker run -p 7860:7860 helmet
+```
+The image is based on `python:3.10-slim` with CPU PyTorch, `onnxruntime` and `ffmpeg`, and exports the ONNX model during the build.
+
 Tests: `pip install -r requirements-dev.txt && pytest -q` (7 passed in 4.89s)
+
+## Project structure
+```
+app/api.py            FastAPI routes, session handling, cleanup endpoints
+app/engine.py         detection, motorcycle gate, filtering, smoothing, tracking, violation logic
+app/db.py             SQLite store for runs, events and sessions, expired-session cleanup
+app/static/index.html dashboard UI
+docs/                 demo.gif, confusion_matrix.png, training_curves.png, failure_cases.png
+Dockerfile            CPU image (python:3.10-slim, ffmpeg, onnxruntime, ONNX export at build)
+requirements.txt      runtime dependencies
+requirements-dev.txt  test dependencies
+```
 
 ## Limitations
 - Small dataset (about 1062 images): results are noisy and may not transfer to other cameras, countries or lighting.
+- The reported metrics evaluate the detector on the held-out test set. They do not measure the full pipeline with the motorcycle gate, confidence filter and smoothing.
+- The motorcycle gate depends on a COCO motorcycle detection: a rider whose motorcycle is missed or heavily occluded can be filtered out.
 - The model detects `helmet` / `no_helmet` per person or head; it does not link a rider to a specific motorcycle or detect triple riding.
-- ID switches or occlusion can double-count a rider; `MIN_HITS` reduces, but does not remove, false violations.
+- ID switches or occlusion can double-count a rider; `MIN_HITS` and smoothing reduce, but do not remove, false violations.
 - Webcam inference runs on the server, so speed depends on the host and network.
 - Check the dataset licence before redistributing the data or weights.
 
