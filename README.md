@@ -23,7 +23,7 @@ and logs every confirmed violation (timestamp, track ID, confidence, snapshot) t
 
 🚀 **[Live Web App (HTTPS)](https://nilotpal-ai.duckdns.org/)**
 
-> **Demo note:** The live demo runs over plain HTTP on AWS EC2, with per-session isolation and automatic 20-minute cleanup. Please do not upload sensitive footage to the public demo. Browsers generally allow camera access only on HTTPS or localhost, so live webcam mode may not work on the HTTP demo; image and video uploads are unaffected, and webcam mode works when you run the app locally.
+> **Demo note:** The live demo runs over HTTPS via Nginx reverse proxy on AWS EC2, with per-session isolation and automatic 20-minute cleanup. Live webcam mode is enabled over HTTPS alongside image and video uploads. Please do not upload sensitive footage to the public demo.
 
 ## Highlights
 - **Two-stage motorcycle gate:** a `yolo11n` detector (COCO class 3, motorcycle) restricts head/helmet boxes to rider zones above and around motorcycles, so heads and helmets elsewhere in the frame are ignored. Controlled by `MOTO_GATE_ENABLED` and `MOTO_CONF`.
@@ -142,7 +142,7 @@ flowchart LR
 ```
 
 ## API
-Send an `X-Session-ID` header (or the `session_id` parameter) so runs, events, snapshots and media stay isolated per session. Interactive documentation for the live demo is at [http://13.211.188.82/docs](http://13.211.188.82/docs).
+Send an `X-Session-ID` header (or the `session_id` parameter) so runs, events, snapshots and media stay isolated per session. Interactive documentation for the live demo is at [https://nilotpal-ai.duckdns.org/docs](https://nilotpal-ai.duckdns.org/docs).
 
 | Endpoint | Purpose |
 |---|---|
