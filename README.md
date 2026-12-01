@@ -12,7 +12,7 @@
 
 **Helmet and no-helmet detection with ByteTrack rider tracking, confirmed-violation logging and per-session isolation.**
 
-[Live Demo](http://13.211.188.82/) · [GitHub Repo](https://github.com/nilotpaldhar2004/helmet-violation-detection) · [API Docs](http://13.211.188.82/docs)
+[Live Demo](https://nilotpal-ai.duckdns.org/) · [GitHub Repo](https://github.com/nilotpaldhar2004/helmet-violation-detection) · [API Docs](https://nilotpal-ai.duckdns.org/docs)
 
 </div>
 
