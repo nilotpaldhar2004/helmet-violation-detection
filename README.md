@@ -21,7 +21,7 @@ and logs every confirmed violation (timestamp, track ID, confidence, snapshot) t
 
 ![demo](docs/demo.gif)
 
-**Live demo:** [http://13.211.188.82/](http://13.211.188.82/)
+**Live demo:** [http://13.211.188.82/](https://nilotpal-ai.duckdns.org/)
 
 > **Demo note:** The live demo runs over plain HTTP on AWS EC2, with per-session isolation and automatic 20-minute cleanup. Please do not upload sensitive footage to the public demo. Browsers generally allow camera access only on HTTPS or localhost, so live webcam mode may not work on the HTTP demo; image and video uploads are unaffected, and webcam mode works when you run the app locally.
 
