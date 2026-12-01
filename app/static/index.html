@@ -612,6 +612,7 @@ const SESSION_ID = (window.crypto && crypto.randomUUID)
 
 // Automatically purge this session's SQLite rows and images when refreshing or closing the tab
 window.addEventListener("pagehide", () => {
+  releaseMedia();
   if (navigator.sendBeacon) {
     navigator.sendBeacon(`/api/cleanup?session_id=${encodeURIComponent(SESSION_ID)}`);
   }
@@ -635,12 +636,6 @@ const evCards = evs => evs.length ? evs.map(e => `
     <strong style="color:var(--txt)">Run #${e.run_id} ${e.track_id != null ? "· Rider #" + e.track_id : ""}</strong><br>
     Conf ${(e.confidence ?? 0).toFixed(2)} · t=${e.t_sec ?? 0}s
   </div>`).join("") : "<p class='mut'>No violations logged in this session.</p>";
-
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === b.dataset.t));
-  if (b.dataset.t === "log") loadLog();
-});
 
 $("#conf").oninput = () => { $("#confv").textContent = (+$("#conf").value).toFixed(2); sendCfg(); };
 $("#size").onchange = sendCfg;
@@ -694,47 +689,146 @@ $("#vidBtn").onclick = async () => {
   $("#vidBtn").disabled = false;
 };
 
-let ws = null, stream = null, running = false, inflight = false, frames = 0, tStart = 0;
+let ws = null, stream = null, running = false, starting = false, inflight = false, rafId = null, frames = 0, tStart = 0;
 const cv = $("#cv"), ov = $("#ov"), octx = ov.getContext("2d"), grab = $("#grab"), gctx = grab.getContext("2d");
 
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  if (b.dataset.t !== "cam" && (running || starting)) camStop();
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === b.dataset.t));
+  if (b.dataset.t === "log") loadLog();
+});
+
 function sendCfg() {
-  if (ws && ws.readyState === 1) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ conf: +$("#conf").value, imgsz: +$("#size").value, session_id: SESSION_ID }));
   }
 }
 
-async function camStart() {
-  stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
-  cv.srcObject = stream; await cv.play();
-  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?session_id=${encodeURIComponent(SESSION_ID)}`);
-  ws.onopen = () => { sendCfg(); running = true; frames = 0; tStart = performance.now(); loop(); };
-  ws.onmessage = e => { inflight = false; draw(JSON.parse(e.data)); };
-  ws.onclose = () => { if (running) camStop(); };
-  $("#camBtn").textContent = "Stop Camera";
-  $("#camBtn").classList.add("stop");
+function releaseMedia() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  const activeStream = stream || cv.srcObject;
+  if (activeStream) {
+    activeStream.getTracks().forEach(t => t.stop());
+  }
+  stream = null;
+  cv.pause();
+  cv.srcObject = null;
+  cv.load();
 }
 
-function camStop() {
-  running = false; inflight = false;
-  if (ws) ws.close();
-  if (stream) stream.getTracks().forEach(t => t.stop());
+async function camStart() {
+  if (running || starting) return;
+  starting = true;
+  $("#camBtn").disabled = true;
+  $("#camStats").textContent = "Requesting camera access...";
+
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    if (!starting) {
+      s.getTracks().forEach(t => t.stop());
+      return;
+    }
+    stream = s;
+    cv.srcObject = stream;
+    await cv.play();
+
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?session_id=${encodeURIComponent(SESSION_ID)}`);
+    ws.binaryType = "arraybuffer";
+
+    ws.onopen = () => {
+      if (!starting && !running) {
+        ws.close();
+        return;
+      }
+      starting = false;
+      running = true;
+      inflight = false;
+      frames = 0;
+      tStart = performance.now();
+      $("#camBtn").disabled = false;
+      $("#camBtn").textContent = "Stop Camera";
+      $("#camBtn").classList.add("stop");
+      sendCfg();
+      loop();
+    };
+
+    ws.onmessage = e => {
+      if (!running) return;
+      inflight = false;
+      draw(JSON.parse(e.data));
+    };
+
+    ws.onerror = () => {
+      camStop("WebSocket connection error");
+    };
+
+    ws.onclose = () => {
+      if (running || starting) {
+        camStop();
+      }
+    };
+  } catch (err) {
+    starting = false;
+    $("#camBtn").disabled = false;
+    releaseMedia();
+    throw err;
+  }
+}
+
+function camStop(statusText = "Stopped · Session saved to Violation Log") {
+  running = false;
+  starting = false;
+  inflight = false;
+
+  releaseMedia();
+
+  if (ws) {
+    const oldWs = ws;
+    ws = null;
+    oldWs.onopen = null;
+    oldWs.onmessage = null;
+    oldWs.onerror = null;
+    oldWs.onclose = null;
+    if (oldWs.readyState === WebSocket.OPEN || oldWs.readyState === WebSocket.CONNECTING) {
+      oldWs.close(1000, "Camera stopped");
+    }
+  }
+
   octx.clearRect(0, 0, ov.width, ov.height);
+  $("#camBtn").disabled = false;
   $("#camBtn").textContent = "Start Camera";
   $("#camBtn").classList.remove("stop");
-  $("#camStats").textContent = "Stopped · Session saved to Violation Log";
+  $("#camStats").textContent = statusText;
 }
 
 function loop() {
   if (!running) return;
-  if (!inflight && ws.readyState === 1 && cv.videoWidth) {
+  if (!inflight && ws && ws.readyState === WebSocket.OPEN && cv.videoWidth) {
     const W = +$("#size").value || 640, H = Math.round(W * cv.videoHeight / cv.videoWidth);
     grab.width = W; grab.height = H; gctx.drawImage(cv, 0, 0, W, H); inflight = true;
-    grab.toBlob(b => b && b.arrayBuffer().then(buf => ws.send(buf)), "image/jpeg", 0.75);
+    grab.toBlob(b => {
+      if (!running || !ws || ws.readyState !== WebSocket.OPEN || !b) {
+        inflight = false;
+        return;
+      }
+      b.arrayBuffer().then(buf => {
+        if (running && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(buf);
+        } else {
+          inflight = false;
+        }
+      });
+    }, "image/jpeg", 0.75);
   }
-  requestAnimationFrame(loop);
+  rafId = requestAnimationFrame(loop);
 }
 
 function draw(res) {
+  if (!running || !cv.videoWidth) return;
   ov.width = cv.videoWidth; ov.height = cv.videoHeight;
   const sx = ov.width / res.w, sy = ov.height / res.h;
   octx.lineWidth = Math.max(2, ov.width / 280);
@@ -760,7 +854,10 @@ function draw(res) {
   }
 }
 
-$("#camBtn").onclick = () => running ? camStop() : camStart().catch(e => { alert("Camera/WebSocket error: " + e.message); camStop(); });
+$("#camBtn").onclick = () => (running || starting) ? camStop() : camStart().catch(e => {
+  alert("Camera/WebSocket error: " + e.message);
+  camStop("Camera error");
+});
 
 async function loadLog() {
   const sidParam = `session_id=${encodeURIComponent(SESSION_ID)}`;
