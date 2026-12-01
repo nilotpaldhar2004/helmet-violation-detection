@@ -211,6 +211,6 @@ requirements-dev.txt  test dependencies
 ## Author / Repository
 Built by **Nilotpal Dhar** ([@nilotpaldhar2004](https://github.com/nilotpaldhar2004)), focused on Python, AI/ML and deep learning.
 
-- Live demo: [http://13.211.188.82/](http://13.211.188.82/)
+- **Live Demo:** [Try Real-Time Helmet Violation Detection](https://nilotpal-ai.duckdns.org/)
 - Repository: [https://github.com/nilotpaldhar2004/helmet-violation-detection](https://github.com/nilotpaldhar2004/helmet-violation-detection)
 - GitHub profile: [https://github.com/nilotpaldhar2004](https://github.com/nilotpaldhar2004)
